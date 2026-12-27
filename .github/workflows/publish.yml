@@ -45,6 +45,8 @@ jobs:
   content:
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
+    outputs:
+      generation: ${{ steps.generate.outputs.status }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -56,13 +58,18 @@ jobs:
       - name: Test guide generation (JSON repair, top-up)
         run: node scripts/guides.test.js
       - name: Generate fresh articles (RSS -> Claude -> 17 languages)
+        id: generate
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           if [ -z "$ANTHROPIC_API_KEY" ]; then
             echo "::warning::ANTHROPIC_API_KEY secret not set - skipping article generation"
+            echo "status=failed" >> "$GITHUB_OUTPUT"
+          elif node scripts/generate.js; then
+            echo "status=ok" >> "$GITHUB_OUTPUT"
           else
-            node scripts/generate.js || echo "::warning::article generation failed - publishing existing content"
+            echo "::warning::article generation failed - publishing existing content"
+            echo "status=failed" >> "$GITHUB_OUTPUT"
           fi
       # Вечнозелёные гайды — ОДИН в сутки (только на ночном прогоне до 08:00 UTC).
       # Пачка гайдов за сутки выглядит как дамп, по одному в день — как живой сайт.
@@ -125,6 +132,19 @@ jobs:
         env:
           SITE_URL: ${{ vars.SITE_URL || 'https://finpulse24.com' }}
         run: node scripts/indexnow.js || echo "::warning::indexnow failed"
+
+  # ------------------------------------------------- провал генерации = красный прогон
+  # С 28.10 генерация падала два месяца (кончился баланс Anthropic API), а прогоны
+  # оставались зелёными. Сайт по-прежнему выкладывается, но прогон теперь красный.
+  # Job не входит в needs у alert: тот пишет в TELEGRAM_CHAT_ID, а это канал читателей.
+  generation-status:
+    needs: [content, deploy]
+    if: ${{ !cancelled() && needs.content.outputs.generation == 'failed' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::Статьи не сгенерированы. Причина - в логе job content, шаг Generate fresh articles."
+          exit 1
 
   # ------------------------------------------------------------- алерт о сбое
   # 13-24.09 пайплайн падал 30 прогонов подряд на ПЕРВОМ ЖЕ шаге (опечатка
