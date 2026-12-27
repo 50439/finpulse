@@ -112,7 +112,8 @@ jobs:
             gh release create video-latest --title "Latest TikTok video (rolling)" --notes "Обновляется каждым прогоном video.yml. Свежий ролик — см. latest.json." --latest=false
           gh release upload video-latest out/video/*.mp4 out/video/*.txt out/video/latest.json --clobber
           # В релизе держим только последние 5 роликов, чтобы он не разрастался.
-          gh release view video-latest --json assets -q '.assets[].name' | grep '\.mp4$' | sort | head -n -5 | while read a; do
+          # Порядок — по дате загрузки: алфавитный sort удалял свежий ролик сразу после рендера.
+          gh release view video-latest --json assets -q '.assets|sort_by(.createdAt)|.[].name' | grep '\.mp4$' | head -n -5 | while read a; do
             gh release delete-asset video-latest "$a" -y; gh release delete-asset video-latest "${a%.mp4}.txt" -y || true
           done
 
